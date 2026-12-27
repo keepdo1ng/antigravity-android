@@ -127,7 +127,7 @@ object TaskLayerCapture {
                 base?.javaClass?.getMethod("getPackageName")?.invoke(base) as? String
             }.getOrNull().orEmpty()
 
-            if (topPkg == "com.antigravity.mobile" || topPkg == "com.android.systemui") continue
+            if (topPkg.startsWith("com.antigravity.mobile") || topPkg == "com.android.systemui") continue
 
             val taskId = runCatching { cls.getField("taskId").getInt(item) }.getOrNull()
                 ?: runCatching { cls.getField("id").getInt(item) }.getOrNull()

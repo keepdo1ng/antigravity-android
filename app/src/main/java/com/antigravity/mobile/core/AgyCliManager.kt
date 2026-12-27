@@ -131,6 +131,8 @@ class AgyCliManager(private val context: Context) {
                     append("SHELL=/data/adb/agy-root/bin/bash ")
                     append("PATH=/data/adb/agy-root/bin:/data/adb/ksu/bin:/product/bin:/system_ext/bin:/system/bin:/system/xbin:/vendor/bin ")
                     append("TERM=xterm-256color LANG=en_US.UTF-8 ")
+                    // root 模式下 phone-ctl 需要定位本应用的端点文件与包名（支持多包名共存）
+                    append("AGY_PHONE_CTL_EP=").append(shellEscape(File(context.cacheDir, "phone_ctl_endpoint.json").absolutePath)).append(" AGY_APP_PKG=").append(context.packageName).append(" ")
                     append("SSL_CERT_FILE=").append(shellEscape(certFile.absolutePath)).append(" ")
                     if (proxyUrl.isNotBlank()) {
                         val p = shellEscape(proxyUrl)

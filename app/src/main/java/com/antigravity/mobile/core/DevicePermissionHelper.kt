@@ -20,6 +20,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import com.antigravity.mobile.BuildConfig
 import com.antigravity.mobile.root.RootShell
 
 data class DevicePermissionItem(
@@ -37,8 +38,8 @@ object DevicePermissionHelper {
     const val ID_ACCESSIBILITY = "accessibility"
     const val ID_MICROPHONE = "microphone"
     const val ID_INSTALL_PACKAGES = "install_packages"
-    const val ADB_GRANT_SECURE_SETTINGS_CMD =
-        "adb shell pm grant com.antigravity.mobile android.permission.WRITE_SECURE_SETTINGS"
+    val ADB_GRANT_SECURE_SETTINGS_CMD: String get() =
+        "adb shell pm grant ${BuildConfig.APPLICATION_ID} android.permission.WRITE_SECURE_SETTINGS"
 
     private const val ID_NOTIFICATIONS = "notifications"
     private const val ID_PROMOTED_NOTIFICATIONS = "promoted_notifications"

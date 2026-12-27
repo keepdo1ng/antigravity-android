@@ -4,6 +4,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import com.antigravity.mobile.BuildConfig
 import com.antigravity.mobile.root.RootShell
 import java.io.File
 
@@ -122,7 +123,7 @@ object SubagentInspector {
         withContext(Dispatchers.IO) {
             val cleanId = sessionId.trim()
             if (!Regex("^[A-Za-z0-9_-]{4,80}$").matches(cleanId)) return@withContext emptyList()
-            val home = if (mode == ExecutionMode.ROOT) "/data/adb/agy-root" else "/data/user/0/com.antigravity.mobile/files"
+            val home = if (mode == ExecutionMode.ROOT) "/data/adb/agy-root" else "/data/user/0/${BuildConfig.APPLICATION_ID}/files"
             val path = "$home/.gemini/antigravity-cli/brain/$cleanId/.system_generated/logs/transcript.jsonl"
             val raw = readTranscriptTail(mode, path).getOrDefault("")
             if (raw.isBlank()) return@withContext emptyList()
@@ -202,7 +203,7 @@ object SubagentInspector {
 
     private fun resolveLogPath(mode: ExecutionMode, ref: SubagentRef): String {
         val cleanId = ref.conversationId.trim()
-        val home = if (mode == ExecutionMode.ROOT) "/data/adb/agy-root" else "/data/user/0/com.antigravity.mobile/files"
+        val home = if (mode == ExecutionMode.ROOT) "/data/adb/agy-root" else "/data/user/0/${BuildConfig.APPLICATION_ID}/files"
         val candidate = ref.logPath.removePrefix("file://").trim()
         return if (candidate.startsWith("/") && !candidate.contains("..") && candidate.contains(cleanId)) {
             candidate

@@ -1,7 +1,7 @@
 name: build
 on: [push, pull_request, workflow_dispatch]
 jobs:
-  lite-debug:
+  lite-dev:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -12,8 +12,8 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.14.5'
-      - run: gradle assembleLiteDebug --stacktrace
+      - run: gradle assembleLiteDev --stacktrace
       - uses: actions/upload-artifact@v4
         with:
           name: apk
-          path: app/build/outputs/apk/lite/debug/*.apk
+          path: app/build/outputs/apk/lite/dev/*.apk

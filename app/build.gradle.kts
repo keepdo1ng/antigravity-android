@@ -16,6 +16,7 @@ android {
         targetSdk = 35
         versionCode = 14
         versionName = "1.2.11"
+        manifestPlaceholders["appLabel"] = "@string/app_name"
 
         ndk {
             abiFilters += "arm64-v8a"
@@ -57,6 +58,21 @@ android {
     }
 
     buildTypes {
+        // 与正式版共存的试用包：release 同款优化（R8），debug 签名，包名 .dev
+        create("dev") {
+            applicationIdSuffix = ".dev"
+            versionNameSuffix = "-dev"
+            manifestPlaceholders["appLabel"] = "Antigravity Dev"
+            isMinifyEnabled = true
+            isShrinkResources = true
+            isDebuggable = false
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += "release"
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
+        }
         release {
             isMinifyEnabled = true
             isShrinkResources = true

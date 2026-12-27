@@ -349,8 +349,8 @@ sleep_ms() {
 capture_root_main_shot() {
   local out_path="${'$'}1"
   local max_w="${'$'}{2:-600}"
-  local raw_file="/data/data/com.antigravity.mobile/cache/raw_shot.raw"
-  local raw_png="/data/data/com.antigravity.mobile/cache/raw_shot.png"
+  local raw_file="${'$'}(dirname "${'$'}EP_FILE")/raw_shot.raw"
+  local raw_png="${'$'}(dirname "${'$'}EP_FILE")/raw_shot.png"
   local enc_src resp comp_path imgW imgH origW origH
   local ok=0
   if /system/bin/screencap "${'$'}raw_file" 2>/dev/null && [ -s "${'$'}raw_file" ]; then
@@ -514,7 +514,7 @@ case "${'$'}CMD" in
       chmod 644 "${'$'}out"
       echo "OK path=${'$'}out display=${'$'}DID size=720x1560 (vd)"
     elif [ "${'$'}USE_APP" -eq 1 ]; then
-      apk_path=${'$'}(/system/bin/pm path com.antigravity.mobile 2>/dev/null | head -n 1 | cut -d: -f2 | tr -d '\r')
+      apk_path=${'$'}(/system/bin/pm path ${'$'}{AGY_APP_PKG:-com.antigravity.mobile} 2>/dev/null | head -n 1 | cut -d: -f2 | tr -d '\r')
       [ -n "${'$'}apk_path" ] && [ -f "${'$'}apk_path" ] || die "无法定位 Antigravity APK 路径"
       CLASSPATH="${'$'}apk_path" /system/bin/app_process /system/bin com.antigravity.mobile.core.TaskLayerCapture 0 "${'$'}out" 600 || die "单图层透视截图失败"
       chmod 644 "${'$'}out" 2>/dev/null || true

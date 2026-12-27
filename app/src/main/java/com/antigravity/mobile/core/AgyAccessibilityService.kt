@@ -105,7 +105,7 @@ class AgyAccessibilityService : AccessibilityService() {
                     if (win.type != AccessibilityWindowInfo.TYPE_APPLICATION) return@mapNotNull null
                     val root = win.root ?: return@mapNotNull null
                     val pkg = root.packageName?.toString().orEmpty()
-                    if (pkg == "com.antigravity.mobile" || pkg == "com.android.systemui") null else root
+                    if (pkg.startsWith("com.antigravity.mobile") || pkg == "com.android.systemui") null else root
                 }
                 if (filtered.isNotEmpty()) return filtered
             }
