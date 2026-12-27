@@ -106,7 +106,7 @@ class AppPrefs(context: Context) {
         set(value) = prefs.edit().putString("workspace_cwd", value.trim().ifEmpty { "/sdcard" }).apply()
 
     var autoApprovePermissions: Boolean
-        get() = prefs.getBoolean("auto_approve", true)
+        get() = prefs.getBoolean("auto_approve", false)
         set(value) = prefs.edit().putBoolean("auto_approve", value).apply()
 
     var enableTerminalSandbox: Boolean

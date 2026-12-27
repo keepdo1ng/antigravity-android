@@ -61,7 +61,7 @@ data class MainUiState(
     val quotaSummary: QuotaSummary = QuotaSummary(),
     val authUrl: String? = null,
     val bannerMessage: String? = null,
-    val autoApprove: Boolean = true,
+    val autoApprove: Boolean = false,
     val proxyUrl: String = "",
     val apiKey: String = "",
     val themeMode: ThemeMode = ThemeMode.DARK,
