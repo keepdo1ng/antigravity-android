@@ -118,4 +118,6 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.10.0")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.10.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+    // 侧载（非 Play）安装时也应用 baseline profile，冷启动更快
+    implementation("androidx.profileinstaller:profileinstaller:1.4.1")
 }

@@ -20,6 +20,7 @@ import android.util.Log
 import com.antigravity.mobile.LiveTaskOverlayActivity
 import com.antigravity.mobile.MainActivity
 import com.antigravity.mobile.R
+import com.antigravity.mobile.root.RootShell
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -34,6 +35,11 @@ class AgyEngineService : Service() {
     private var liveDetail: String = ""
     private var liveProgress: Int = -1
     private var liveRunning: Boolean = false
+        set(value) {
+            field = value
+            syncWakeLocks(value)
+        }
+    private var rootLockAtMs: Long = 0L
     private var hasUnviewedCompletedReply: Boolean = false
     private var lastPostTimeMs: Long = 0L
     private var isInForegroundMode: Boolean = false
@@ -47,11 +53,6 @@ class AgyEngineService : Service() {
         isServiceAlive = true
         AppI18n.apply(AppPrefs(this).appLanguage)
         createChannels()
-        val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
-        wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "AntigravityMobile::AcpWakeLock").apply {
-            setReferenceCounted(false)
-            acquire()
-        }
         phoneControlServer = PhoneControlServer(applicationContext) { shortStatus, detail, progress ->
             handleLiveUpdate(shortStatus, "Antigravity", detail, progress, true)
         }.also { it.start() }
@@ -93,12 +94,10 @@ class AgyEngineService : Service() {
                 onTaskCancelRequested?.invoke()
                 if (phoneControlServer?.hasActiveVirtualDisplay() == true) {
                     Thread {
-                        runCatching {
-                            ProcessBuilder(
-                                "/system/bin/su", "-c",
-                                "/data/adb/agy-root/bin/phone-ctl vd to-front; /data/adb/agy-root/bin/phone-ctl vd stop"
-                            ).start().waitFor()
-                        }
+                        RootShell.exec(
+                            "/data/adb/agy-root/bin/phone-ctl vd to-front; /data/adb/agy-root/bin/phone-ctl vd stop",
+                            timeoutMs = 10_000
+                        )
                     }.start()
                 }
                 return START_NOT_STICKY
@@ -184,10 +183,7 @@ class AgyEngineService : Service() {
         }
         runCatching { phoneControlServer?.stop() }
         phoneControlServer = null
-        runCatching {
-            if (wakeLock?.isHeld == true) wakeLock?.release()
-        }
-        wakeLock = null
+        releaseWakeLocks()
         stopSelf()
         super.onTaskRemoved(rootIntent)
     }
@@ -199,11 +195,43 @@ class AgyEngineService : Service() {
         cancelAllForegroundNotifications()
         phoneControlServer?.stop()
         phoneControlServer = null
-        runCatching {
-            if (wakeLock?.isHeld == true) wakeLock?.release()
-        }
-        wakeLock = null
+        releaseWakeLocks()
         super.onDestroy()
+    }
+
+    /**
+     * 仅在任务执行期间持锁，空闲待命时释放，让设备正常休眠。
+     * 带超时兜底：任务异常结束漏发"完成"事件时锁也会自动失效；执行中每次状态更新都会续期。
+     */
+    @Synchronized
+    private fun syncWakeLocks(running: Boolean) {
+        if (!running) {
+            releaseWakeLocks()
+            return
+        }
+        val wl = wakeLock ?: (getSystemService(Context.POWER_SERVICE) as PowerManager)
+            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "AntigravityMobile::AcpWakeLock")
+            .apply { setReferenceCounted(false) }
+            .also { wakeLock = it }
+        wl.acquire(WAKE_LOCK_TIMEOUT_MS)
+        if (AppPrefs(this).executionMode == ExecutionMode.ROOT) {
+            val now = System.currentTimeMillis()
+            if (now - rootLockAtMs > WAKE_LOCK_REFRESH_MS) {
+                rootLockAtMs = now
+                // 内核 wake_lock 第二个参数为超时（纳秒）
+                Thread { RootShell.exec("echo 'agy_app_root ${WAKE_LOCK_TIMEOUT_MS * 1_000_000L}' > /sys/power/wake_lock", timeoutMs = 3_000) }.start()
+            }
+        }
+    }
+
+    @Synchronized
+    private fun releaseWakeLocks() {
+        runCatching { if (wakeLock?.isHeld == true) wakeLock?.release() }
+        wakeLock = null
+        if (rootLockAtMs != 0L) {
+            rootLockAtMs = 0L
+            Thread { RootShell.exec("echo agy_app_root > /sys/power/wake_unlock", timeoutMs = 3_000) }.start()
+        }
     }
 
     private fun createChannels() {
@@ -579,6 +607,8 @@ class AgyEngineService : Service() {
         private const val KEEPALIVE_NOTIF_ID = 1003
         private const val PIC_KEY_STAR = "miui.focus.pic_star"
         private const val UPDATE_THROTTLE_MS = 1500L
+        private const val WAKE_LOCK_TIMEOUT_MS = 30 * 60 * 1000L
+        private const val WAKE_LOCK_REFRESH_MS = 5 * 60 * 1000L
 
         const val ACTION_STOP = "com.antigravity.mobile.ACTION_STOP_ENGINE"
         const val ACTION_LIVE_UPDATE = "com.antigravity.mobile.ACTION_LIVE_UPDATE"

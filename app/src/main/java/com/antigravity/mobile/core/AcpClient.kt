@@ -3,6 +3,7 @@ package com.antigravity.mobile.core
 import android.content.Context
 import android.os.Process as AndroidProcess
 import android.util.Base64
+import com.antigravity.mobile.root.RootShell
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -114,7 +115,7 @@ class AcpClient(private val context: Context) {
         return homeDir
     }
 
-    private fun shellEscape(s: String): String = "'" + s.replace("'", "'\"'\"'") + "'"
+    private fun shellEscape(s: String): String = RootShell.quote(s)
 
     suspend fun start(
         mode: ExecutionMode,
@@ -180,10 +181,9 @@ class AcpClient(private val context: Context) {
                     }
                     append("; echo -1000 > /proc/$$/oom_score_adj 2>/dev/null || true")
                     append("; echo $$ > /sys/fs/cgroup/cgroup.procs 2>/dev/null || true")
-                    append("; echo agy_app_root > /sys/power/wake_lock 2>/dev/null || true")
                     append("; exec ").append(execCmd).append(" acp").append(extraFlag)
                 }
-                ProcessBuilder("/system/bin/su", "-M", "-c", script).start()
+                RootShell.start(script, mountMaster = true)
             } else {
                 val homeDir = ensureNormalHome()
                 val binDir = BundledTools.ensureNormalToolsBin(context, homeDir)
@@ -352,24 +352,16 @@ class AcpClient(private val context: Context) {
         if (releaseWakeLock && modeAtStop == ExecutionMode.ROOT) {
             if (immediateKill) {
                 val cleanup = Thread {
-                    runCatching {
-                        ProcessBuilder(
-                            "/system/bin/su", "-c",
-                            "pkill -f 'agy-bin acp' 2>/dev/null || true; pkill -f 'libagy.so acp' 2>/dev/null || true; echo agy_app_root > /sys/power/wake_unlock 2>/dev/null || true"
-                        ).start().waitFor(1200L, java.util.concurrent.TimeUnit.MILLISECONDS)
-                    }
+                    // [a]gy 写法避免 pkill -f 匹配到 su/sh 自身的命令行
+                    RootShell.exec(
+                        "pkill -f '[a]gy-bin acp' || true; pkill -f '[l]ibagy.so acp' || true; $WAKE_UNLOCK",
+                        timeoutMs = 1_200
+                    )
                 }
                 cleanup.start()
                 runCatching { cleanup.join(1200L) }
             } else {
-                scope.launch {
-                    runCatching {
-                        ProcessBuilder(
-                            "/system/bin/su", "-c",
-                            "echo agy_app_root > /sys/power/wake_unlock 2>/dev/null || true"
-                        ).start().waitFor()
-                    }
-                }
+                scope.launch(Dispatchers.IO) { RootShell.exec(WAKE_UNLOCK, timeoutMs = 3_000) }
             }
         }
     }
@@ -985,7 +977,7 @@ class AcpClient(private val context: Context) {
             if (mode == ExecutionMode.ROOT) {
                 val base = "/data/adb/agy-root/.gemini/antigravity-cli"
                 val script = "rm -rf '$base/conversations/$cleanId.db'* '$base/brain/$cleanId' '$base/annotations/$cleanId'* 2>/dev/null || true"
-                ProcessBuilder("/system/bin/su", "-c", script).start().waitFor()
+                RootShell.exec(script)
             } else {
                 val cliDir = File(ensureNormalHome(), ".gemini/antigravity-cli")
                 listOf("", "-wal", "-shm").forEach { suffix ->
@@ -1315,11 +1307,10 @@ class AcpClient(private val context: Context) {
                 chmod -R u+rwX "${'$'}DST"
                 echo "SYNC_OK"
             """.trimIndent()
-            val p = ProcessBuilder("/system/bin/su", "-c", script).redirectErrorStream(true).start()
-            val out = p.inputStream.bufferedReader().readText().trim()
-            val rc = p.waitFor()
-            if (rc != 0 || !out.contains("SYNC_OK")) {
-                error(out.ifBlank { AppI18n.tr("Root 授权失败或未找到凭据 (exit=$rc)", "Root authorization failed or credentials not found (exit=$rc)") })
+            RootShell.exec(script).let { r ->
+                if (!r.ok || !r.output.contains("SYNC_OK")) {
+                    error(r.output.trim().ifBlank { AppI18n.tr("Root 授权失败或未找到凭据 (exit=${r.code})", "Root authorization failed or credentials not found (exit=${r.code})") })
+                }
             }
             AppI18n.tr("已从 Root 同步账号凭据到普通模式", "Synced account credentials from Root to Normal mode")
         }
@@ -1359,11 +1350,10 @@ class AcpClient(private val context: Context) {
                 chown -R 0:0 "${'$'}DST"
                 echo "SYNC_OK"
             """.trimIndent()
-            val p = ProcessBuilder("/system/bin/su", "-c", script).redirectErrorStream(true).start()
-            val out = p.inputStream.bufferedReader().readText().trim()
-            val rc = p.waitFor()
-            if (rc != 0 || !out.contains("SYNC_OK")) {
-                error(out.ifBlank { AppI18n.tr("Root 授权失败或同步出错 (exit=$rc)", "Root authorization failed or sync failed (exit=$rc)") })
+            RootShell.exec(script).let { r ->
+                if (!r.ok || !r.output.contains("SYNC_OK")) {
+                    error(r.output.trim().ifBlank { AppI18n.tr("Root 授权失败或同步出错 (exit=${r.code})", "Root authorization failed or sync failed (exit=${r.code})") })
+                }
             }
             AppI18n.tr("已将普通模式账号凭据同步至 Root 环境", "Synced account credentials from Normal mode to Root")
         }
@@ -1381,6 +1371,7 @@ class AcpClient(private val context: Context) {
     companion object {
         // agy acp v1.6.4 rejects inline resources over 20 MB; 15 MiB raw stays safely within 20 MiB even with base64 overhead
         const val DEFAULT_MAX_INLINE_VIDEO_BYTES = 15L * 1024L * 1024L
+        private const val WAKE_UNLOCK = "echo agy_app_root > /sys/power/wake_unlock 2>/dev/null || true"
         private val INLINE_LIMIT_MB_REGEX = Regex("""exceeds\s+(\d+)\s*MB""", RegexOption.IGNORE_CASE)
     }
 }

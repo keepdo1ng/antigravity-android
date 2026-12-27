@@ -4,8 +4,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import com.antigravity.mobile.root.RootShell
 import java.io.File
-import java.util.concurrent.TimeUnit
 
 data class SubagentRef(
     val conversationId: String,
@@ -199,7 +199,6 @@ object SubagentInspector {
             .getOrDefault(0L)
     }
 
-    private fun shellEscape(s: String): String = "'" + s.replace("'", "'\"'\"'") + "'"
 
     private fun resolveLogPath(mode: ExecutionMode, ref: SubagentRef): String {
         val cleanId = ref.conversationId.trim()
@@ -229,14 +228,13 @@ object SubagentInspector {
         if (mode != ExecutionMode.ROOT) {
             error(AppI18n.tr("暂无读取子智能体日志权限", "No permission to read subagent logs"))
         }
-        val cmd = "if [ -f ${shellEscape(path)} ]; then tail -c 500000 ${shellEscape(path)}; else echo __MISSING__; fi"
-        val p = ProcessBuilder("/system/bin/su", "-c", cmd).redirectErrorStream(false).start()
-        val out = p.inputStream.bufferedReader(Charsets.UTF_8).readText()
-        val ok = p.waitFor(8, TimeUnit.SECONDS)
-        if (!ok) {
-            p.destroyForcibly()
-            error(AppI18n.tr("读取子智能体日志超时", "Timed out reading subagent logs"))
-        }
+        val q = RootShell.quote(path)
+        val res = RootShell.exec(
+            "if [ -f $q ]; then tail -c 500000 $q; else echo __MISSING__; fi",
+            timeoutMs = 8_000, mergeStderr = false, maxOutput = 600_000
+        )
+        if (res.timedOut) error(AppI18n.tr("读取子智能体日志超时", "Timed out reading subagent logs"))
+        val out = res.output
         if (out.trim() == "__MISSING__") error(AppI18n.tr("日志文件尚未生成", "Log file not generated yet"))
         out
     }

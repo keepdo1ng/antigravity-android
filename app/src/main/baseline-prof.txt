@@ -1,0 +1,4 @@
+# 应用自身代码整体预编译（HSP = 热点/启动/后启动），配合 profileinstaller 在侧载安装时生效。
+# Compose / AndroidX 的 profile 由各库自带，会被 AGP 合并。
+HSPLcom/antigravity/mobile/**;->**(**)**
+Lcom/antigravity/mobile/**;

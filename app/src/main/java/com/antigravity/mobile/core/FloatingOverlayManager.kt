@@ -142,8 +142,6 @@ class FloatingOverlayManager(private val service: AccessibilityService) {
     private var lastCardWidthPx = 0
     private var lastCardHeightPx = 0
 
-    fun isVisible(): Boolean = isShowing
-
     fun show() {
         mainHandler.post {
             AppI18n.apply(prefs.appLanguage)

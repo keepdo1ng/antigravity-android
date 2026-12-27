@@ -20,7 +20,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import java.util.concurrent.TimeUnit
+import com.antigravity.mobile.root.RootShell
 
 data class DevicePermissionItem(
     val id: String,
@@ -459,18 +459,7 @@ object DevicePermissionHelper {
     }
 
     private fun runSuCommand(command: String, timeoutMs: Long = 1500L): Pair<Int, String> =
-        runCatching {
-            val proc = ProcessBuilder("su", "-c", command)
-                .redirectErrorStream(true)
-                .start()
-            val finished = proc.waitFor(timeoutMs, TimeUnit.MILLISECONDS)
-            if (!finished) {
-                proc.destroyForcibly()
-                return@runCatching -1 to ""
-            }
-            val out = proc.inputStream.bufferedReader().use { it.readText() }
-            proc.exitValue() to out
-        }.getOrDefault(-1 to "")
+        RootShell.exec(command, timeoutMs).let { if (it.timedOut) -1 to "" else it.code to it.output }
 
     private fun isAccessibilityServiceListedEnabled(context: Context): Boolean {
         val enabled = Settings.Secure.getString(

@@ -2,6 +2,7 @@ package com.antigravity.mobile.core
 
 import android.content.Context
 import android.util.Base64
+import com.antigravity.mobile.root.RootShell
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -75,7 +76,7 @@ data class SkillItem(
 
 class AgyCliManager(private val context: Context) {
 
-    private fun shellEscape(s: String): String = "'" + s.replace("'", "'\"'\"'") + "'"
+    private fun shellEscape(s: String): String = RootShell.quote(s)
 
     private fun ensureCertFile(): File {
         val certFile = File(context.filesDir, "cacert.pem")
@@ -140,7 +141,7 @@ class AgyCliManager(private val context: Context) {
                     }
                     append("; exec ").append(execCmd).append(" ").append(joinedArgs)
                 }
-                ProcessBuilder("/system/bin/su", "-M", "-c", cmd).start()
+                RootShell.start(cmd, mountMaster = true)
             } else {
                 val home = homePath(ExecutionMode.NORMAL)
                 val binDir = BundledTools.ensureNormalToolsBin(context, File(home))
@@ -207,13 +208,10 @@ class AgyCliManager(private val context: Context) {
                 if (f.exists()) f.readText() else ""
             } else {
                 val fullPath = "/data/adb/agy-root/$relativeUnderHome"
-                val p = ProcessBuilder(
-                    "/system/bin/su", "-c",
-                    "if [ -f ${shellEscape(fullPath)} ]; then cat ${shellEscape(fullPath)}; fi"
-                ).start()
-                val txt = p.inputStream.bufferedReader().readText()
-                p.waitFor(8, TimeUnit.SECONDS)
-                txt
+                RootShell.exec(
+                    "if [ -f ${shellEscape(fullPath)} ]; then cat ${shellEscape(fullPath)}; fi",
+                    timeoutMs = 8_000, mergeStderr = false, maxOutput = 4 * 1024 * 1024
+                ).output
             }
         }
     }
@@ -230,10 +228,8 @@ class AgyCliManager(private val context: Context) {
                     val parent = File(fullPath).parent ?: "/data/adb/agy-root"
                     val b64 = Base64.encodeToString(content.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
                     val script = "mkdir -p ${shellEscape(parent)} && echo ${shellEscape(b64)} | base64 -d > ${shellEscape(fullPath)} && chown 0:0 ${shellEscape(fullPath)}"
-                    val p = ProcessBuilder("/system/bin/su", "-c", script).redirectErrorStream(true).start()
-                    val out = p.inputStream.bufferedReader().readText()
-                    val rc = p.waitFor()
-                    if (rc != 0) error(out.ifBlank { AppI18n.tr("Root 写入失败 (exit=$rc)", "Root write failed (exit=$rc)") })
+                    val r = RootShell.exec(script, timeoutMs = 15_000)
+                    if (!r.ok) error(r.output.ifBlank { AppI18n.tr("Root 写入失败 (exit=${r.code})", "Root write failed (exit=${r.code})") })
                 }
             }
         }
@@ -246,9 +242,7 @@ class AgyCliManager(private val context: Context) {
                 val sPath = "/data/adb/agy-root/.gemini/antigravity-cli/settings.json"
                 val cPath = "/data/adb/agy-root/.gemini/config/config.json"
                 val script = "cat ${shellEscape(sPath)} 2>/dev/null; printf '\\n$sentinel\\n'; cat ${shellEscape(cPath)} 2>/dev/null"
-                val p = ProcessBuilder("/system/bin/su", "-c", script).start()
-                val raw = p.inputStream.bufferedReader().use { it.readText() }
-                p.waitFor(8, TimeUnit.SECONDS)
+                val raw = RootShell.exec(script, timeoutMs = 8_000, mergeStderr = false, maxOutput = 4 * 1024 * 1024).output
                 val idx = raw.indexOf(sentinel)
                 if (idx >= 0) {
                     raw.substring(0, idx).trim() to raw.substring(idx + sentinel.length).trim()
@@ -604,9 +598,7 @@ class AgyCliManager(private val context: Context) {
                       done
                     done
                 """.trimIndent()
-                val p = ProcessBuilder("/system/bin/su", "-c", script).start()
-                val out = p.inputStream.bufferedReader().readText()
-                p.waitFor(10, TimeUnit.SECONDS)
+                val out = RootShell.exec(script, timeoutMs = 10_000, mergeStderr = false, maxOutput = 8 * 1024 * 1024).output
                 out.lineSequence().filter { it.contains('|') }.forEach { row ->
                     val parts = row.split('|', limit = 3)
                     if (parts.size == 3) {
@@ -637,9 +629,8 @@ class AgyCliManager(private val context: Context) {
             } else {
                 val base = "/data/adb/agy-root/.gemini/config"
                 val script = "mkdir -p ${shellEscape("$base/$toDir")} && mv ${shellEscape("$base/$fromDir/$name")} ${shellEscape("$base/$toDir/$name")}"
-                val p = ProcessBuilder("/system/bin/su", "-c", script).redirectErrorStream(true).start()
-                val out = p.inputStream.bufferedReader().readText()
-                if (p.waitFor() != 0) error(out.ifBlank { AppI18n.tr("切换技能状态失败", "Failed to toggle skill state") })
+                val r = RootShell.exec(script)
+                if (!r.ok) error(r.output.ifBlank { AppI18n.tr("切换技能状态失败", "Failed to toggle skill state") })
             }
         }
     }
@@ -657,7 +648,7 @@ class AgyCliManager(private val context: Context) {
                 File(homePath(ExecutionMode.NORMAL), ".gemini/config/$dir/$name").deleteRecursively()
             } else {
                 val target = "/data/adb/agy-root/.gemini/config/$dir/$name"
-                ProcessBuilder("/system/bin/su", "-c", "rm -rf ${shellEscape(target)}").start().waitFor()
+                RootShell.exec("rm -rf ${shellEscape(target)}")
             }
             Unit
         }
@@ -936,12 +927,10 @@ class AgyCliManager(private val context: Context) {
             return target.absolutePath
         }
         val ok = runCatching {
-            val cpProc = ProcessBuilder(
-                "/system/bin/su", "-c",
-                "if [ -f ${shellEscape(uri)} ]; then cp ${shellEscape(uri)} ${shellEscape(target.absolutePath)} && chmod 644 ${shellEscape(target.absolutePath)}; fi"
-            ).redirectErrorStream(true).start()
-            val done = cpProc.waitFor(10, TimeUnit.SECONDS)
-            done && cpProc.exitValue() == 0 && target.isFile && target.canRead() && target.length() > 0L
+            val q = shellEscape(uri)
+            val t = shellEscape(target.absolutePath)
+            RootShell.exec("if [ -f $q ]; then cp $q $t && chmod 644 $t; fi", timeoutMs = 10_000).ok &&
+                target.isFile && target.canRead() && target.length() > 0L
         }.getOrDefault(false)
         if (!ok) {
             runCatching { target.delete() }
@@ -988,12 +977,10 @@ class AgyCliManager(private val context: Context) {
                 .joinToString("") { "%02x".format(it) }
                 .take(20)
             val target = File(cacheDir, "$hash.$ext")
-            val sizeProc = ProcessBuilder(
-                "/system/bin/su", "-c",
-                "if [ -f ${shellEscape(clean)} ]; then stat -c %s ${shellEscape(clean)} 2>/dev/null || wc -c < ${shellEscape(clean)}; fi"
-            ).start()
-            val sizeStr = sizeProc.inputStream.bufferedReader().readText().trim()
-            sizeProc.waitFor(8, TimeUnit.SECONDS)
+            val sizeStr = RootShell.exec(
+                "if [ -f ${shellEscape(clean)} ]; then stat -c %s ${shellEscape(clean)} 2>/dev/null || wc -c < ${shellEscape(clean)}; fi",
+                timeoutMs = 8_000, mergeStderr = false
+            ).output.trim()
             val fileSize = sizeStr.toLongOrNull() ?: error(AppI18n.tr("文件不存在：$clean", "File not found: $clean"))
             require(fileSize in 1L..maxBytes) {
                 AppI18n.tr(
@@ -1003,13 +990,12 @@ class AgyCliManager(private val context: Context) {
             }
 
             if (!target.exists() || target.length() != fileSize) {
-                val cpProc = ProcessBuilder(
-                    "/system/bin/su", "-c",
-                    "cp ${shellEscape(clean)} ${shellEscape(target.absolutePath)} && chmod 644 ${shellEscape(target.absolutePath)}"
-                ).redirectErrorStream(true).start()
-                val cpErr = cpProc.inputStream.bufferedReader().readText().trim()
-                val ok = cpProc.waitFor(30, TimeUnit.SECONDS)
-                if (!ok || cpProc.exitValue() != 0 || !target.exists() || !target.canRead()) {
+                val cp = RootShell.exec(
+                    "cp ${shellEscape(clean)} ${shellEscape(target.absolutePath)} && chmod 644 ${shellEscape(target.absolutePath)}",
+                    timeoutMs = 30_000
+                )
+                val cpErr = cp.output.trim()
+                if (!cp.ok || !target.exists() || !target.canRead()) {
                     target.delete()
                     error(AppI18n.tr("读取 Root 目录文件失败：${cpErr.ifBlank { clean }}", "Failed to read file from Root storage: ${cpErr.ifBlank { clean }}"))
                 }
@@ -1239,9 +1225,7 @@ class AgyCliManager(private val context: Context) {
                     } else {
                         runCatching {
                             val script = "if [ -f ${shellEscape(uri)} ]; then base64 ${shellEscape(uri)} 2>/dev/null; fi"
-                            val p = ProcessBuilder("/system/bin/su", "-c", script).start()
-                            val out = p.inputStream.bufferedReader().readText()
-                            p.waitFor(8, TimeUnit.SECONDS)
+                            val out = RootShell.exec(script, timeoutMs = 8_000, mergeStderr = false, maxOutput = 12 * 1024 * 1024).output
                             if (out.isNotBlank()) Base64.decode(out, Base64.DEFAULT) else null
                         }.getOrNull()
                     }

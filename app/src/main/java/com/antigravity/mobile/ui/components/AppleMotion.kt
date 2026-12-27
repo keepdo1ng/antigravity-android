@@ -614,28 +614,6 @@ fun Modifier.appleDialogEntrance(): Modifier = composed {
 }
 
 /**
- * Tactile spring bounce entrance for ModalBottomSheet contents.
- */
-fun Modifier.appleSheetEntrance(): Modifier = composed {
-    val density = LocalDensity.current
-    val scale = remember { Animatable(0.95f) }
-    val offsetY = remember { Animatable(28f) }
-
-    LaunchedEffect(Unit) {
-        launch { scale.animateTo(1f, AgyMotion.AppleSheetSpring) }
-        launch { offsetY.animateTo(0f, AgyMotion.AppleSheetSpring) }
-    }
-
-    val offsetPx = with(density) { offsetY.value.dp.toPx() }
-    this.graphicsLayer {
-        transformOrigin = TransformOrigin(0.5f, 1f)
-        scaleX = scale.value
-        scaleY = scale.value
-        translationY = offsetPx
-    }
-}
-
-/**
  * Clickable modifier with Apple iOS Q-elastic spring press scale feedback.
  */
 fun Modifier.appleSpringPress(
